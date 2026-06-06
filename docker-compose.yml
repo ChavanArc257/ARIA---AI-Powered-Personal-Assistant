@@ -1,0 +1,155 @@
+version: "3.9"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pai_backend
+    ports:
+      - "8000:8000"
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: pai_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: pai_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pai_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pai_password}
+      POSTGRES_DB: ${POSTGRES_DB:-pai_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pai_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: pai_qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: pai_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+  # ── Ollama disabled (3+ GB download) ─────────────────────────────────────
+  # To re-enable: uncomment below, then run:
+  #   docker compose up ollama -d
+  #   docker exec pai_ollama ollama pull tinyllama
+  #   docker exec pai_ollama ollama pull nomic-embed-text
+  # Also set OLLAMA_MODEL=tinyllama in .env
+  #
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: pai_ollama
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   networks:
+  #     - pai_net
+  #   restart: unless-stopped
+
+  # ── n8n Workflow Automation ───────────────────────────────────────────────
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: pai_n8n
+    ports:
+      - "5678:5678"
+    environment:
+      # Base URL n8n uses to build webhook URLs
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      # Persist to Postgres instead of SQLite
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB:-pai_db}
+      - DB_POSTGRESDB_USER=${POSTGRES_USER:-pai_user}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD:-pai_password}
+      - DB_POSTGRESDB_SCHEMA=n8n
+      # Auth
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD:-changeme}
+      # Allow PAI backend to call n8n API
+      - N8N_METRICS=true
+      - EXECUTIONS_DATA_SAVE_ON_ERROR=all
+      - EXECUTIONS_DATA_SAVE_ON_SUCCESS=all
+      # So n8n can reach backend on the same docker network
+      - PAI_BACKEND_URL=http://backend:8000
+      - PAI_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-pai-webhook-secret}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/home/node/.n8n/workflows:ro  # pre-load workflow JSONs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - pai_net
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  qdrant_data:
+  redis_data:
+  # ollama_data:  # uncomment when ollama is enabled
+  n8n_data:
+
+networks:
+  pai_net:
+    driver: bridge

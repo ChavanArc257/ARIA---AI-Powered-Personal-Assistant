@@ -1,0 +1,67 @@
+{
+  "name": "PAI — Webhook to Task",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pai-create-task",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-in",
+      "name": "Receive Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "pai-create-task"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nif (!body.title) throw new Error('title is required');\nreturn [{ json: {\n  user_id: body.user_id || $env.DEFAULT_USER_ID,\n  title: body.title,\n  description: body.description || '',\n  priority: body.priority || 'medium',\n  due_date: body.due_date || null,\n  tags: body.tags || []\n}}];"
+      },
+      "id": "validate",
+      "name": "Validate & Enrich",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.PAI_BACKEND_URL }}/api/n8n/webhook/task-created",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-PAI-Secret", "value": "={{ $env.PAI_WEBHOOK_SECRET }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "create-task",
+      "name": "Create Task in PAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, task_id: $json.task_id, title: $json.title }) }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond to Caller",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Receive Webhook": { "main": [[{ "node": "Validate & Enrich", "type": "main", "index": 0 }]] },
+    "Validate & Enrich": { "main": [[{ "node": "Create Task in PAI", "type": "main", "index": 0 }]] },
+    "Create Task in PAI": { "main": [[{ "node": "Respond to Caller", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "PAI" }]
+}

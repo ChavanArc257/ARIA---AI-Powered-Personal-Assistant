@@ -1,0 +1,64 @@
+{
+  "name": "PAI — RSS Feed to Notes",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 */6 * * *" }] }
+      },
+      "id": "schedule",
+      "name": "Every 6 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://hnrss.org/frontpage",
+        "options": {}
+      },
+      "id": "rss",
+      "name": "Fetch HN RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $itemIndex }}", "operation": "smallerEqual", "value2": 5 }]
+        }
+      },
+      "id": "limit",
+      "name": "Top 5 only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.PAI_BACKEND_URL }}/api/n8n/webhook/note-created",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-PAI-Secret", "value": "={{ $env.PAI_WEBHOOK_SECRET }}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ user_id: $env.DEFAULT_USER_ID, title: $json.title, content: ($json.contentSnippet || $json.content || $json.title) + '\\n\\nSource: ' + $json.link, tags: ['rss', 'auto-saved', 'hacker-news'] }) }}",
+        "options": {}
+      },
+      "id": "save-note",
+      "name": "Save as PAI Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Every 6 hours": { "main": [[{ "node": "Fetch HN RSS", "type": "main", "index": 0 }]] },
+    "Fetch HN RSS": { "main": [[{ "node": "Top 5 only", "type": "main", "index": 0 }]] },
+    "Top 5 only": { "main": [[{ "node": "Save as PAI Note", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "PAI" }]
+}

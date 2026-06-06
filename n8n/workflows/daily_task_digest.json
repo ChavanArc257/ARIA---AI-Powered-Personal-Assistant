@@ -1,0 +1,69 @@
+{
+  "name": "PAI — Daily Task Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }] }
+      },
+      "id": "cron-trigger",
+      "name": "Every day at 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.PAI_BACKEND_URL }}/api/tasks/summary",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "fetch-summary",
+      "name": "Fetch Task Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 300],
+      "credentials": { "httpHeaderAuth": { "id": "pai-jwt", "name": "PAI JWT Token" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const s = $input.first().json;\nconst urgent = (s.urgent || []).map(t => `  • [URGENT] ${t.title}`).join('\\n') || '  None';\nconst upcoming = (s.upcoming || []).map(t => `  • ${t.title} — due ${t.due_date}`).join('\\n') || '  None';\nreturn [{ json: {\n  subject: `📋 Daily Task Digest — ${s.date}`,\n  body: `Good morning!\\n\\nHere is your task summary for ${s.date}:\\n\\n📊 Overview\\n  Total: ${s.total_tasks} | Done: ${s.completed} | In Progress: ${s.in_progress} | Overdue: ${s.overdue}\\n\\n🔴 Urgent Tasks\\n${urgent}\\n\\n📅 Due Today\\n${upcoming}\\n\\nHave a productive day!\\n— PAI Assistant`\n}}];"
+      },
+      "id": "format-email",
+      "name": "Format Email Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.PAI_BACKEND_URL }}/api/email/draft",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "to", "value": "={{ [$env.DIGEST_EMAIL] }}" },
+            { "name": "instruction", "value": "={{ $json.body }}" },
+            { "name": "tone", "value": "friendly" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "send-draft",
+      "name": "Create Email Draft via PAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 300],
+      "credentials": { "httpHeaderAuth": { "id": "pai-jwt", "name": "PAI JWT Token" } }
+    }
+  ],
+  "connections": {
+    "Every day at 8am": { "main": [[{ "node": "Fetch Task Summary", "type": "main", "index": 0 }]] },
+    "Fetch Task Summary": { "main": [[{ "node": "Format Email Body", "type": "main", "index": 0 }]] },
+    "Format Email Body": { "main": [[{ "node": "Create Email Draft via PAI", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "PAI" }]
+}
